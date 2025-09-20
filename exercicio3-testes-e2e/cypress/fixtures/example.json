@@ -1,0 +1,62 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "admin",
+      "email": "admin@example.com",
+      "role": "administrator"
+    },
+    {
+      "id": 2,
+      "username": "user",
+      "email": "user@example.com",
+      "role": "user"
+    }
+  ],
+  "credentials": {
+    "valid": {
+      "username": "tomsmith",
+      "password": "SuperSecretPassword!"
+    },
+    "invalid": {
+      "username": "invaliduser",
+      "password": "wrongpassword"
+    }
+  },
+  "apiResponses": {
+    "loginSuccess": {
+      "success": true,
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+      "user": {
+        "id": 1,
+        "username": "testuser",
+        "email": "test@example.com"
+      }
+    },
+    "loginError": {
+      "success": false,
+      "message": "Invalid credentials"
+    }
+  },
+  "testData": {
+    "forms": {
+      "contactForm": {
+        "name": "João Silva",
+        "email": "joao@example.com",
+        "message": "Esta é uma mensagem de teste para o formulário de contato."
+      },
+      "registrationForm": {
+        "firstName": "Maria",
+        "lastName": "Santos",
+        "email": "maria.santos@example.com",
+        "password": "SecurePass123!",
+        "confirmPassword": "SecurePass123!"
+      }
+    },
+    "files": {
+      "testImage": "test-image.jpg",
+      "testDocument": "test-document.pdf",
+      "testText": "test-file.txt"
+    }
+  }
+}

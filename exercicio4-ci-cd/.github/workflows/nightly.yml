@@ -1,0 +1,188 @@
+name: 🌙 Nightly Tests
+
+on:
+  schedule:
+    # Executa todos os dias às 2:00 AM UTC
+    - cron: "0 2 * * *"
+  workflow_dispatch: # Permite execução manual
+
+env:
+  PYTHON_VERSION: "3.9"
+
+jobs:
+  # ========================================
+  # Testes Noturnos Completos
+  # ========================================
+  nightly-full-tests:
+    name: 🌙 Comprehensive Nightly Testing
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ["3.8", "3.9", "3.10", "3.11"]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 📋 Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 🧪 Executar suite completa de testes
+        run: |
+          echo "Executando testes em Python ${{ matrix.python-version }} no ${{ matrix.os }}"
+
+          cd exercicio1-testes-unitarios
+          pytest test_calculadora.py -v --junitxml=../nightly-results/unit-${{ matrix.python-version }}-${{ matrix.os }}.xml
+
+          cd ../exercicio2-testes-integracao
+          pytest test_servico.py -v --junitxml=../nightly-results/integration-${{ matrix.python-version }}-${{ matrix.os }}.xml
+
+      - name: 📊 Gerar relatório de cobertura detalhado
+        run: |
+          cd exercicio1-testes-unitarios
+          pytest --cov=calculadora test_calculadora.py --cov-report=html --cov-report=xml
+
+          cd ../exercicio2-testes-integracao
+          pytest --cov=servico test_servico.py --cov-report=html --cov-report=xml
+
+      - name: 📤 Upload dos resultados noturnos
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: nightly-results-${{ matrix.python-version }}-${{ matrix.os }}
+          path: |
+            nightly-results/
+            **/htmlcov/
+            **/coverage.xml
+
+  # ========================================
+  # Testes de Compatibilidade
+  # ========================================
+  compatibility-tests:
+    name: 🔄 Compatibility Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 🧪 Testar diferentes versões de dependências
+        run: |
+          echo "Testando com versões mínimas de dependências..."
+          pip install pytest==6.0.0 requests==2.25.0
+          cd exercicio1-testes-unitarios && pytest test_calculadora.py
+
+          echo "Testando com versões mais recentes..."
+          pip install --upgrade pytest requests
+          cd ../exercicio2-testes-integracao && pytest test_servico.py
+
+  # ========================================
+  # Testes de Stress
+  # ========================================
+  stress-tests:
+    name: 💪 Stress Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 📋 Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 💪 Executar testes de stress
+        run: |
+          echo "Executando testes com grandes volumes de dados..."
+          cd exercicio1-testes-unitarios
+
+          # Executa testes múltiplas vezes para verificar estabilidade
+          for i in {1..10}; do
+            echo "Execução $i/10"
+            pytest test_calculadora.py::TestSoma::test_soma_numeros_grandes -v
+          done
+
+          echo "Testes de stress concluídos!"
+
+  # ========================================
+  # Relatório Consolidado
+  # ========================================
+  nightly-report:
+    name: 📊 Nightly Report
+    runs-on: ubuntu-latest
+    needs: [nightly-full-tests, compatibility-tests, stress-tests]
+    if: always()
+
+    steps:
+      - name: 📥 Download dos resultados
+        uses: actions/download-artifact@v3
+        with:
+          path: all-results
+
+      - name: 📊 Gerar relatório consolidado
+        run: |
+          echo "# 🌙 Relatório de Testes Noturnos" > nightly-report.md
+          echo "" >> nightly-report.md
+          echo "**Data:** $(date)" >> nightly-report.md
+          echo "" >> nightly-report.md
+          echo "## 📋 Resumo dos Resultados" >> nightly-report.md
+          echo "" >> nightly-report.md
+          echo "| Job | Status |" >> nightly-report.md
+          echo "|-----|--------|" >> nightly-report.md
+          echo "| Testes Completos | ${{ needs.nightly-full-tests.result }} |" >> nightly-report.md
+          echo "| Testes de Compatibilidade | ${{ needs.compatibility-tests.result }} |" >> nightly-report.md
+          echo "| Testes de Stress | ${{ needs.stress-tests.result }} |" >> nightly-report.md
+          echo "" >> nightly-report.md
+
+          if [[ "${{ needs.nightly-full-tests.result }}" == "success" && 
+                "${{ needs.compatibility-tests.result }}" == "success" && 
+                "${{ needs.stress-tests.result }}" == "success" ]]; then
+            echo "## ✅ Todos os testes noturnos passaram!" >> nightly-report.md
+            echo "" >> nightly-report.md
+            echo "O sistema está estável e pronto para produção." >> nightly-report.md
+          else
+            echo "## ❌ Alguns testes falharam" >> nightly-report.md
+            echo "" >> nightly-report.md
+            echo "Verifique os logs dos jobs para mais detalhes." >> nightly-report.md
+          fi
+
+          echo "" >> nightly-report.md
+          echo "## 📁 Artefatos Gerados" >> nightly-report.md
+          echo "" >> nightly-report.md
+          find all-results -name "*.xml" -o -name "*.html" | head -10 | while read file; do
+            echo "- $(basename "$file")" >> nightly-report.md
+          done
+
+          cat nightly-report.md
+
+      - name: 📤 Upload do relatório
+        uses: actions/upload-artifact@v3
+        with:
+          name: nightly-report
+          path: nightly-report.md
+
+      - name: 📧 Notificar equipe (simulado)
+        run: |
+          echo "📧 Enviando notificação para a equipe..."
+          echo "Assunto: Relatório de Testes Noturnos - $(date +%Y-%m-%d)"
+          echo "Status: ${{ needs.nightly-full-tests.result == 'success' && needs.compatibility-tests.result == 'success' && needs.stress-tests.result == 'success' && '✅ Sucesso' || '❌ Falhas detectadas' }}"

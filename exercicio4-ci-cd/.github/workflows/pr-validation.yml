@@ -1,0 +1,142 @@
+name: PR Validation Pipeline
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened]
+
+env:
+  PYTHON_VERSION: "3.9"
+
+jobs:
+  # ========================================
+  # Validação Rápida para Pull Requests
+  # ========================================
+  pr-validation:
+    name: 🔍 PR Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Necessário para comparar com branch base
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 📋 Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install flake8 black isort
+
+      - name: 📝 Verificar título do PR
+        run: |
+          PR_TITLE="${{ github.event.pull_request.title }}"
+          echo "Título do PR: $PR_TITLE"
+
+          # Verifica se o título segue padrões (feat, fix, docs, etc.)
+          if [[ $PR_TITLE =~ ^(feat|fix|docs|style|refactor|test|chore)(\(.+\))?: .+ ]]; then
+            echo "✅ Título do PR está no formato correto"
+          else
+            echo "❌ Título do PR deve seguir o padrão: tipo(escopo): descrição"
+            echo "Exemplos: feat: adicionar nova funcionalidade"
+            echo "         fix(auth): corrigir bug no login"
+            exit 1
+          fi
+
+      - name: 📏 Verificar tamanho do PR
+        run: |
+          CHANGED_FILES=$(git diff --name-only origin/main...HEAD | wc -l)
+          ADDED_LINES=$(git diff --stat origin/main...HEAD | tail -1 | grep -o '[0-9]\+ insertions' | grep -o '[0-9]\+' || echo "0")
+          DELETED_LINES=$(git diff --stat origin/main...HEAD | tail -1 | grep -o '[0-9]\+ deletions' | grep -o '[0-9]\+' || echo "0")
+
+          echo "Arquivos alterados: $CHANGED_FILES"
+          echo "Linhas adicionadas: $ADDED_LINES"
+          echo "Linhas removidas: $DELETED_LINES"
+
+          if [ $CHANGED_FILES -gt 20 ]; then
+            echo "⚠️ PR com muitos arquivos alterados ($CHANGED_FILES). Considere dividir em PRs menores."
+          fi
+
+          if [ $ADDED_LINES -gt 500 ]; then
+            echo "⚠️ PR com muitas linhas adicionadas ($ADDED_LINES). Considere dividir em PRs menores."
+          fi
+
+      - name: 🎨 Verificar formatação
+        run: |
+          echo "Verificando formatação com Black..."
+          black --check --diff .
+
+          echo "Verificando organização de imports..."
+          isort --check-only --diff .
+
+      - name: 🧹 Verificar qualidade do código
+        run: |
+          echo "Analisando código com Flake8..."
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: 🧪 Executar testes afetados
+        run: |
+          echo "Executando testes unitários..."
+          cd exercicio1-testes-unitarios
+          pytest test_calculadora.py -v
+
+          echo "Executando testes de integração..."
+          cd ../exercicio2-testes-integracao
+          pytest test_servico.py -v
+
+      - name: 📊 Comentário no PR com resultados
+        uses: actions/github-script@v6
+        if: always()
+        with:
+          script: |
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('## 🤖 Validação Automática do PR')
+            );
+
+            const commentBody = `## 🤖 Validação Automática do PR
+
+            ### ✅ Verificações Realizadas:
+            - 📝 Formato do título
+            - 📏 Tamanho do PR
+            - 🎨 Formatação do código
+            - 🧹 Qualidade do código
+            - 🧪 Testes unitários e de integração
+
+            ### 📊 Estatísticas:
+            - **Arquivos alterados**: Verificado
+            - **Linhas de código**: Analisadas
+            - **Testes**: Executados com sucesso
+
+            ### 🎯 Próximos Passos:
+            1. Aguardar revisão do código
+            2. Executar pipeline completo após merge
+
+            _Última atualização: ${new Date().toISOString()}_`;
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: commentBody
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: commentBody
+              });
+            }

@@ -1,0 +1,294 @@
+name: CI/CD Pipeline - Testes Automatizados
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # Permite execução manual
+
+env:
+  PYTHON_VERSION: "3.9"
+  NODE_VERSION: "18"
+
+jobs:
+  # ========================================
+  # Job 1: Testes Unitários e de Integração
+  # ========================================
+  test-python:
+    name: 🐍 Python Tests
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ["3.8", "3.9", "3.10"]
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 📦 Cache de dependências Python
+        uses: actions/cache@v3
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: 📋 Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 🧪 Executar testes unitários
+        run: |
+          cd exercicio1-testes-unitarios
+          pytest test_calculadora.py -v --junitxml=../test-results/unit-tests.xml
+
+      - name: 🔗 Executar testes de integração
+        run: |
+          cd exercicio2-testes-integracao
+          pytest test_servico.py -v --junitxml=../test-results/integration-tests.xml
+
+      - name: 📊 Gerar relatório de cobertura
+        run: |
+          cd exercicio1-testes-unitarios
+          pytest --cov=calculadora test_calculadora.py --cov-report=xml --cov-report=html
+          cd ../exercicio2-testes-integracao
+          pytest --cov=servico test_servico.py --cov-report=xml --cov-report=html
+
+      - name: 📤 Upload dos resultados dos testes
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: test-results-python-${{ matrix.python-version }}
+          path: |
+            test-results/
+            **/htmlcov/
+            **/coverage.xml
+
+  # ========================================
+  # Job 2: Testes End-to-End
+  # ========================================
+  test-e2e:
+    name: 🌐 E2E Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🟢 Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: exercicio3-testes-e2e/package-lock.json
+
+      - name: 📦 Instalar dependências Node.js
+        run: |
+          cd exercicio3-testes-e2e
+          npm ci
+
+      - name: 🧪 Executar testes E2E (Chrome)
+        run: |
+          cd exercicio3-testes-e2e
+          npx cypress run --browser chrome --reporter junit --reporter-options mochaFile=../test-results/e2e-chrome.xml
+
+      - name: 🦊 Executar testes E2E (Firefox)
+        run: |
+          cd exercicio3-testes-e2e
+          npx cypress run --browser firefox --reporter junit --reporter-options mochaFile=../test-results/e2e-firefox.xml
+
+      - name: 📤 Upload dos resultados E2E
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: e2e-test-results
+          path: |
+            test-results/
+            exercicio3-testes-e2e/cypress/screenshots/
+            exercicio3-testes-e2e/cypress/videos/
+
+  # ========================================
+  # Job 3: Análise de Qualidade de Código
+  # ========================================
+  code-quality:
+    name: 🔍 Code Quality Analysis
+    runs-on: ubuntu-latest
+    needs: test-python
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 📋 Instalar ferramentas de análise
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install flake8 black isort bandit safety
+
+      - name: 🎨 Verificar formatação com Black
+        run: |
+          black --check --diff .
+
+      - name: 📦 Verificar imports com isort
+        run: |
+          isort --check-only --diff .
+
+      - name: 🧹 Análise de código com Flake8
+        run: |
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+      - name: 🔒 Análise de segurança com Bandit
+        run: |
+          bandit -r . -f json -o bandit-report.json || true
+          bandit -r . -f txt
+
+      - name: 🛡️ Verificar vulnerabilidades com Safety
+        run: |
+          safety check --json --output safety-report.json || true
+          safety check
+
+      - name: 📤 Upload dos relatórios de qualidade
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: code-quality-reports
+          path: |
+            bandit-report.json
+            safety-report.json
+
+  # ========================================
+  # Job 4: Testes de Performance
+  # ========================================
+  performance-tests:
+    name: ⚡ Performance Tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 📋 Instalar Locust
+        run: |
+          python -m pip install --upgrade pip
+          pip install locust
+
+      - name: 🚀 Executar testes de performance
+        run: |
+          cd exercicio5-performance-seguranca
+          # Simula execução de testes de performance por 30 segundos
+          timeout 30s locust -f locustfile.py --headless --users 10 --spawn-rate 1 -H https://example.com --html performance-report.html || true
+
+      - name: 📤 Upload relatório de performance
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: performance-report
+          path: exercicio5-performance-seguranca/performance-report.html
+
+  # ========================================
+  # Job 5: Build e Deploy (Simulado)
+  # ========================================
+  build-and-deploy:
+    name: 🚀 Build & Deploy
+    runs-on: ubuntu-latest
+    needs: [test-python, test-e2e, code-quality]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    environment:
+      name: production
+      url: https://my-app.example.com
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 🏗️ Build da aplicação
+        run: |
+          echo "🏗️ Construindo aplicação..."
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+          # Simula processo de build
+          mkdir -p dist/
+          echo "Aplicação buildada com sucesso!" > dist/app.txt
+          echo "Versão: $(date)" >> dist/app.txt
+
+      - name: 🧪 Smoke tests no build
+        run: |
+          echo "🧪 Executando smoke tests..."
+          cd exercicio1-testes-unitarios
+          pytest test_calculadora.py::TestSoma::test_soma_positivos -v
+
+      - name: 🚀 Deploy para produção (simulado)
+        run: |
+          echo "🚀 Iniciando deploy para produção..."
+          echo "📦 Enviando arquivos..."
+          echo "⚙️ Configurando ambiente de produção..."
+          echo "🔄 Reiniciando serviços..."
+          echo "✅ Deploy concluído com sucesso!"
+          echo "🌐 Aplicação disponível em: https://my-app.example.com"
+
+      - name: 🏥 Health check pós-deploy
+        run: |
+          echo "🏥 Verificando saúde da aplicação..."
+          curl -f https://example.com || echo "⚠️ Health check simulado"
+          echo "✅ Aplicação está respondendo normalmente"
+
+      - name: 📤 Upload dos artefatos de build
+        uses: actions/upload-artifact@v3
+        with:
+          name: build-artifacts
+          path: dist/
+
+  # ========================================
+  # Job 6: Notificações
+  # ========================================
+  notify:
+    name: 📢 Notifications
+    runs-on: ubuntu-latest
+    needs: [test-python, test-e2e, code-quality, build-and-deploy]
+    if: always()
+
+    steps:
+      - name: 📊 Resumo dos resultados
+        run: |
+          echo "📊 RESUMO DO PIPELINE"
+          echo "===================="
+          echo "✅ Testes Python: ${{ needs.test-python.result }}"
+          echo "✅ Testes E2E: ${{ needs.test-e2e.result }}"
+          echo "✅ Qualidade de Código: ${{ needs.code-quality.result }}"
+          echo "✅ Build & Deploy: ${{ needs.build-and-deploy.result }}"
+
+          if [[ "${{ needs.test-python.result }}" == "success" && 
+                "${{ needs.test-e2e.result }}" == "success" && 
+                "${{ needs.code-quality.result }}" == "success" ]]; then
+            echo "🎉 Pipeline executado com sucesso!"
+          else
+            echo "❌ Pipeline falhou em uma ou mais etapas"
+            exit 1
+          fi

@@ -1,0 +1,22 @@
+# Dependências Python para CI/CD
+pytest==7.4.0
+pytest-cov==4.1.0
+pytest-xdist==3.3.1
+pytest-html==3.2.0
+
+# Qualidade de código
+black==23.7.0
+isort==5.12.0
+flake8==6.0.0
+bandit==1.7.5
+safety==2.3.5
+
+# Dependências da aplicação
+requests==2.31.0
+
+# Performance
+locust==2.17.0
+
+# Utilitários CI/CD
+coverage==7.3.0
+junit2html==30.1.2
